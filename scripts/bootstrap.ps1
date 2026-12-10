@@ -6,6 +6,8 @@ param(
     [Switch]$SkipElevation
 )
 $ErrorActionPreference = "Stop"
+# Windows PowerShell 5.1 progress rendering slows Invoke-WebRequest and Expand-Archive by orders of magnitude
+$ProgressPreference = "SilentlyContinue"
 
 # Immediately capture and switch/validate the working directory
 if (-not $WorkingDir) {
@@ -57,19 +59,24 @@ if ($targetPath -like "$systemRoot*" -or $targetPath -eq "C:\" -or $isDevWorkspa
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $isAdmin -and -not $SkipElevation) {
     Write-Host "Ziptie requires administrative privileges. Elevating..." -ForegroundColor Yellow
-    $escapedExtraArgs = if ($ExtraArgs) { $ExtraArgs.Replace("'", "''") } else { "" }
-    
+    # Start-Process passes one command line: escape double quotes for Windows argument parsing
+    $cmdExtraArgs = "$ExtraArgs".Replace('"', '\"')
+
     if ($Local) {
         $scriptPath = if ($PSCommandPath) { $PSCommandPath } else { $MyInvocation.MyCommand.Path }
-        $argsList = "-ExecutionPolicy Bypass -NoProfile -File `"$scriptPath`""
+        $argsList = "-ExecutionPolicy Bypass -NoProfile -NoExit -File `"$scriptPath`""
         if ($InstallDir) { $argsList += " -InstallDir `"$InstallDir`"" }
-        if ($ExtraArgs) { $argsList += " -ExtraArgs `"$escapedExtraArgs`"" }
+        if ($ExtraArgs) { $argsList += " -ExtraArgs `"$cmdExtraArgs`"" }
         if ($WorkingDir) { $argsList += " -WorkingDir `"$WorkingDir`"" }
         $argsList += " -Local"
     } else {
-        $argsList = "-ExecutionPolicy Bypass -NoProfile -Command `"& { [scriptblock]::Create((irm https://raw.githubusercontent.com/littlevoid-io/ziptie/main/scripts/bootstrap.ps1)).Invoke('$targetPath', '$escapedExtraArgs', '$WorkingDir') }`""
+        # Use & instead of ScriptBlock.Invoke(): Invoke() pipes ziptie.exe stdout into a collection, hiding its prompts
+        $psExtraArgs = $cmdExtraArgs.Replace("'", "''")
+        $psTargetPath = $targetPath.Replace("'", "''")
+        $psWorkingDir = $WorkingDir.Replace("'", "''")
+        $argsList = "-ExecutionPolicy Bypass -NoProfile -NoExit -Command `"& ([scriptblock]::Create((irm https://raw.githubusercontent.com/littlevoid-io/ziptie/main/scripts/bootstrap.ps1))) -InstallDir '$psTargetPath' -ExtraArgs '$psExtraArgs' -WorkingDir '$psWorkingDir'`""
     }
-    
+
     Start-Process powershell -ArgumentList $argsList -Verb RunAs
     exit
 }
@@ -120,7 +127,7 @@ if ($Local) {
 Set-Location -Path $WorkingDir
 
 Write-Host "Launching Ziptie..." -ForegroundColor Green
-$argArray = if ($ExtraArgs) { [regex]::Matches($ExtraArgs, '("[^"]*"|\S+)') | ForEach-Object { $_.Value.Trim('"') } } else { @() }
+$argArray = if ($ExtraArgs) { [regex]::Matches($ExtraArgs, '("[^"]*"|''[^'']*''|\S+)') | ForEach-Object { $_.Value.Trim('"', "'") } } else { @() }
 
 # Pass the caller's config via CLI if detected and not already overridden in ExtraArgs
 $hasConfigArg = $false

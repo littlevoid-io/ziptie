@@ -20,8 +20,12 @@ powershell -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.c
 To pass parameters to the installer:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((irm https://raw.githubusercontent.com/littlevoid-io/ziptie/main/scripts/bootstrap.ps1))) -ExtraArgs '-y -d --timezone \"Tokyo Standard Time\" --disableScreensaver false'"
+powershell -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((irm https://raw.githubusercontent.com/littlevoid-io/ziptie/main/scripts/bootstrap.ps1))) -ExtraArgs '-y -d --timezone ''Tokyo Standard Time'' --disableScreensaver false'"
 ```
+
+Quote values with spaces as `''value''` inside `-ExtraArgs`. `\"` breaks when run from PowerShell.
+
+From a non-elevated shell, the installer reopens itself in an elevated window via UAC. That window stays open after Ziptie exits.
 
 ## Quick Start
 
@@ -142,6 +146,26 @@ Verify configuration behaviors in an isolated Windows Sandbox:
 | `npm run sandbox` | Mount repository to guest Desktop and open interactive guest console |
 | `npm run sandbox:local` | Mount repository and run automated guest tests (`test/run-sandbox-tests.ps1`) |
 | `npm run sandbox:remote` | Launch clean sandbox and run the remote cloud bootstrap script |
+
+`sandbox:remote` starts elevated and skips the UAC relaunch. Test the relaunch command manually (see Troubleshooting).
+
+## Troubleshooting
+
+| Symptom | Fix |
+| :--- | :--- |
+| No output after `Launching Ziptie...` | Fixed in current `bootstrap.ps1`; the elevated relaunch hid Ziptie's prompts. Rerun the one-liner. |
+| Unattended run (RMM, remote shell) waits for input | Pass `-ExtraArgs '-y'` to skip the setup wizard and confirmation. |
+| Slow first launch of `ziptie.exe` | Microsoft Defender scans the unsigned executable on first run. |
+| `ziptie.exe` blocked | Smart App Control blocks unsigned executables. Turn it off in Windows Security. |
+| Test the UAC relaunch path | In the `npm run sandbox` console, run the relaunch command below against the mapped `bootstrap.ps1`. |
+
+Relaunch test (CMD or PowerShell, run from the mapped repo folder):
+
+```powershell
+powershell -ExecutionPolicy Bypass -NoProfile -Command "& ([scriptblock]::Create((Get-Content -Raw .\scripts\bootstrap.ps1))) -ExtraArgs '-d --timezone ''Tokyo Standard Time'''"
+```
+
+Expected: Ziptie's prompts appear after `Launching Ziptie...`.
 
 ## Releases
 
