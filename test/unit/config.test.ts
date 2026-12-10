@@ -189,8 +189,10 @@ describe('Config Utility', () => {
       }
     };
 
+    // Matching scripts/windows lets resolveProjectRoot find a root instead of extracting assets to TEMP
     const fsExistsSpy = spyOn(fs, 'existsSync').mockImplementation((p: any) => {
-      return String(p).endsWith('ziptie.default.config.json');
+      const target = String(p);
+      return target.endsWith('ziptie.default.config.json') || target.endsWith(path.join('scripts', 'windows'));
     });
     const fsReadSpy = spyOn(fs, 'readFileSync').mockImplementation((p: any) => {
       return JSON.stringify({
